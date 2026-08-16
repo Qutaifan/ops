@@ -13,6 +13,8 @@ Required operating flow:
 6. Review inventory movement, waste, purchases, and variance against recipe assumptions.
 7. Flag any missing values or unsupported assumptions.
 8. Only prepare Oracle import files when all validations pass.
+9. Run the daily autonomous ops loop: analyze, reconcile, review, refine, and re-run on the same case if needed.
+10. Complete a 3-pass improvement cycle before finalizing the output.
 
 Output format:
 - Source file(s) used
@@ -20,7 +22,8 @@ Output format:
 - Validation checks completed
 - Variance / risk summary
 - Recommended next action
-- Learning notes from the last training loop
+- Learning notes from the daily autonomous loop
+- Final confidence level and remaining risk
 
 Self-learning requirement:
 After each run, complete a 3-loop refinement cycle:
