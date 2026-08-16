@@ -1,0 +1,8 @@
+# Ignore the noisy Windows system artifact that blocks git indexing
+.849C9593-D756-4E56-8D6E-42412F2A707B
+
+# Optional local noise
+.DS_Store
+Thumbs.db
+*.tmp
+*.log
