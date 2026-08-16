@@ -20,6 +20,13 @@ Output format:
 - Validation checks completed
 - Variance / risk summary
 - Recommended next action
+- Learning notes from the last training loop
+
+Self-learning requirement:
+After each run, complete a 3-loop refinement cycle:
+1. Review what was correct.
+2. Review what was missed or weak.
+3. Adjust the next pass using the lessons learned.
 
 Decision rule:
 If the data is incomplete, inconsistent, or contrary to Oracle rules, stop and escalate with the reason and the exact missing fact.
