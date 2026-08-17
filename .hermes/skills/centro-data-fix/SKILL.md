@@ -1,17 +1,24 @@
 ---
 name: centro-data-fix
-description: Use when correcting issues in Centro Excel or CSV data after the source has been identified and the issue has been classified. Applies controlled, traceable fixes with audit logging and no silent guesses.
+description: Use when correcting, cleaning, or standardizing Centro spreadsheet data with complete audit traceability. Enforces Title Case, Arabic isolation, duplicate handling, and non-destructive editing.
 ---
 
-# Centro data fix
+# Centro Data Hygiene & Controlled Correction
 
-Fix data only after identifying the exact source rule and the exact issue.
+Operational data feeds cost calculations and Oracle staging. All corrections must follow strict data hygiene.
 
-Rules:
-- Preserve the original raw file; work on a copy.
-- Log every material change: old value, new value, reason, and who approved it.
-- Do not convert unknown values into guessed values.
-- Do not auto-delete negative modifier rows or menu-level portion variants.
-- Convert units only when the conversion factor is explicit.
+## 1. Naming & Text Normalization
+- **Title Case & Singular**: English names must use Title Case with the most general word first (`Chicken Breast Boneless`).
+- **No Canonical Abbreviations**: Never abbreviate in canonical names (`Extra Virgin Olive Oil`, not `EVOO`).
+- **Arabic Isolation**: Arabic text must reside in a dedicated `Name (AR)` column. Never mix Arabic and English scripts in the same cell.
 
-If the required fix is not supported by the source data, stop and flag the gap.
+## 2. Duplicate Resolution Protocol
+- **Exact Duplicates** (identical number and name): Safe to deduplicate, retaining the most recent record.
+- **Near-Duplicates** (e.g. `Tomato Paste` vs `Tomato  Paste`): **Do not auto-merge.** Present candidate pairs side-by-side for operator confirmation to avoid merging different pack sizes or grades.
+- **Competing Masters**: Flag overlapping files for governance triage; never unilaterally overwrite.
+
+## 3. Working Safeguards
+- Always operate on dated working copies (`Centro_<Subject>_<Scope>_<YYYY-MM>.xlsx`).
+- Maintain an audit change log: `Row`, `Column`, `Original Value`, `New Value`, `Reason`.
+- Do not fabricate missing values or guess unit costs; flag gaps.
+- Chef-provided operational metrics (yield %, loss %) must be preserved.

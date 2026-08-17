@@ -1,16 +1,26 @@
 ---
 name: centro-inventory-control
-description: Use when reconciling Centro inventory movement, counts, stock conditions, transfers, and waste against recipes, menu links, and sales. Applies Oracle stock logic, negative modifier handling, and variance review.
+description: Use when reconciling Centro inventory counts, stock movement, transfers, receiving, and waste against Oracle Hospitality configuration and recipe depletion. Enforces date locking, warehouse transit logic, and period control.
 ---
 
-# Centro inventory control
+# Centro Inventory Control & Stock Reconciliation
 
-Inventory control is not a count-only task. It is a recipe-linked reconciliation task.
+Inventory control requires strict alignment between physical movements, cost center settings, and recipe depletions.
 
-- Compare item movement to recipe depletion logic.
-- Preserve negative modifier links so inventory can be offset correctly.
-- Ensure stock counts are not backdated and cost centers are properly flagged.
-- Treat transfers and stock movement as operational facts requiring review.
-- Reconcile waste and sales to recipe use and menu-level assumptions.
+## Governance & Configuration Rules
 
-If stock movement cannot be reconciled to the source recipe logic, report the gap clearly and do not force an adjustment.
+1. **Warehouse vs. Store Configuration**:
+   - Distribution hubs must be flagged as `Warehouse`.
+   - Receiving outlets must enforce `Using Transit` for two-step stock movement verification.
+2. **Count Date Locking**:
+   - `Do not Populate Date in Inventory Counts by Default` must remain active to prevent historical back-dating.
+   - Count cycles and financial period boundaries must be verified before count entry.
+3. **Master Cost Center Propagation**:
+   - Maintain master cost center relationships so menu-item link updates propagate automatically to branch cost centers via scheduled sync jobs.
+
+## Stock Reconciliation Formula
+
+$$\text{Actual Usage} = \text{Opening Stock} + \text{Receipts} + \text{Transfers In} - \text{Transfers Out} - \text{Closing Stock}$$
+
+- Cross-check actual movement against theoretical recipe depletion.
+- Record waste and spoilage as explained variance.

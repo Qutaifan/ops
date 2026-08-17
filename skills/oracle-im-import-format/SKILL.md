@@ -1,108 +1,98 @@
 ---
 name: oracle-im-import-format
-description: Use when preparing, validating, or cleaning spreadsheet data for import into Oracle Hospitality Inventory Management — items, item groups, major groups, over groups, units, vendors, price quotes, recipes, or recipe ingredients. Applies Oracle's documented field constraints and validation rules so the import does not fail. Trigger on requests mentioning Oracle import, master data import, item master, IM upload, import file, or preparing data for Oracle.
+description: Prepare and validate spreadsheet data for Oracle IM import.
+version: 0.1.0
+author: Ahmad Qutifan, Hermes Agent
+license: MIT
+platforms: [linux, macos, windows]
+metadata:
+  hermes:
+    tags: [centro, oracle-im, master-data, import, validation, pre-flight]
+    related_skills: [centro-data-hygiene, centro-recipe-costing, centro-cogs-variance]
 ---
 
 # Oracle IM master data import format
 
-Oracle Hospitality Inventory Management validates master data server-side and rejects the entire payload on any violation. Validate against these rules **before** the file goes near Oracle. Every constraint below comes from Oracle's Master Data Web Services API specification.
+Oracle Hospitality Inventory Management validates master data server-side and rejects the entire payload on any violation. This skill applies Oracle's documented field constraints so imports succeed on first attempt.
 
-## The grouping hierarchy
+## When to Use
 
-Master data must respect this hierarchy. A child cannot reference a parent that does not exist in either the import file or the Oracle database already.
+- Prepare items, item groups, major groups, over groups, units, vendors, price quotes, recipes, or recipe ingredients for Oracle import
+- Validate files against Oracle Master Data Web Services API specification before submission
+- Run pre-flight checklist: empty/over-length names, zero/blank numbers, orphan references, invalid enums, duplicate numbers, zero conversion factors, base-unit changes, currency codes
+- Produce import-ready files with exact Oracle sheet names and column headers
 
+**Don't use for:**
+- Fixing data governance issues (competing masters) — use `centro-data-hygiene`
+- Operational decisions (TaxNumber assignment, CountInterval choice) — flag for human
+- Partial validation — Oracle is all-or-nothing; run full checklist
+
+## Prerequisites
+
+- Python 3.10+ with `openpyxl`, `pandas`
+- Access to Oracle database for existence checks (or confirmation from DBA)
+- Source files in `01_Reference/` or `03_Analysis/`
+- Oracle Master Data Web Services API spec for reference
+
+## How to Run
+
+```bash
+# Pre-flight validation on an import candidate
+python scripts/oracle_im_preflight.py \
+  --input "03_Analysis/Centro_Master_Data_Import_2026-08-17.xlsx" \
+  --output "03_Analysis/Centro_Master_Data_Import_2026-08-17_preflight.xlsx" \
+  --oracle-check true
 ```
-OverGroup   (Type: COS or Expense)
-  └── MajorGroup   (has TaxNumber)
-        └── ItemGroup
-              └── Item   (has UnitNumber, CountInterval)
-```
 
-Recipes sit alongside, referencing both a RecipeGroup and a MajorGroup.
+## Quick Reference
 
-**Cost-of-sales analysis keys off `OverGroup.Type = COS`.** Never classify cost-of-sales items by matching on names — use the OverGroup type.
+| Check | Rule |
+|-------|------|
+| All Number fields | Non-zero, ≤ 20 digits |
+| All Name fields | Non-empty, ≤ 60 chars |
+| Active | Boolean (1 or 0) |
+| Unit Conversion.Factor | Non-zero |
+| Unit Conversion.Operation | Exactly "Multiply" or "Divide" |
+| OverGroup Type | Exactly "COS" or "Expense" |
+| MajorGroup TaxNumber | Must exist in Oracle |
+| Item CountInterval | Exactly: Daily, Weekly, Monthly, Yearly, OnDemand, Never |
+| Item UnitNumber | Cannot change to different base unit on existing items |
+| Currency codes | ≤ 10 chars |
+| RecipeIngredient Quantity | Non-zero |
 
-## Field constraints — validate every one
+## Procedure
 
-### Universal rules
-- All `Number` fields: **cannot be zero**, maximum 20 digits
-- All `Name` fields: **cannot be empty**, maximum 60 characters
-- `Active` is a boolean (1 or 0)
+1. **Load import candidate** workbook (one sheet per entity type)
+2. **Validate sheet names** match exactly: `Units`, `OverGroups`, `MajorGroups`, `ItemGroups`, `Items`, `Vendors`, `PriceQuotes`, `RecipeGroups`, `Recipes`, `RecipeIngredients`
+3. **Run universal checks** on all sheets: Number fields ≠ 0, ≤ 20 digits; Name fields ≠ empty, ≤ 60 chars; Active ∈ {0,1}
+4. **Run entity-specific checks** (see Quick Reference table)
+5. **Resolve references**: every ItemGroupNumber, MajorGroupNumber, OverGroupNumber, UnitNumber, VendorNumber must resolve to a row in the file OR be confirmed to exist in Oracle
+6. **Check enum values** exactly (case-sensitive): CountInterval, OverGroup Type, Conversion Operation
+7. **Check duplicate numbers** within each entity type
+8. **Flag base-unit changes** on existing items — Oracle rejects these
+9. **Produce findings table**: Row, Sheet, Field, Value, Rule broken, Severity (blocking/warning)
+10. **Sort by severity** — blocking errors first, warnings after
+11. **If 0 blocking errors**, declare file import-ready
 
-### Unit
-- `Number` — non-zero, ≤ 20 digits
-- `Name` and `OrderName` — non-empty, ≤ 60 chars
-- `Conversion.Factor` — **cannot be zero**
-- `Conversion.ToUnitNumber` — cannot be zero
-- `Conversion.Operation` — must be exactly `Multiply` or `Divide`
+**Completion criterion:** Pre-flight report shows 0 blocking errors; all references resolved; findings table complete.
 
-Conversion semantics: `Multiply` means UnitQty = ToUnitQty × Factor. `Divide` means UnitQty = ToUnitQty ÷ Factor. Example: a "Case of 24 Bottles" unit converting to "Bottle" is either Multiply with factor 0.041666… or Divide with factor 24.
+## Pitfalls
 
-### OverGroup
-- `Type` — must be exactly `COS` or `Expense`
-- Cannot be deactivated while active MajorGroups reference it
+- **All-or-nothing import** — one bad row fails entire payload; pre-flight must be exhaustive
+- **TaxNumber** must exist in Oracle before MajorGroup import — cannot be created via import
+- **CountInterval** enum is case-sensitive: `Daily` not `daily`, `OnDemand` not `On Demand`
+- **Conversion Operation** must be exactly `Multiply` or `Divide` — no synonyms
+- **Base-unit changes** on existing items are rejected — flag loudly, don't attempt
+- **Leading apostrophes / text-formatted numbers** are a common silent failure — validate number columns are true numeric
+- **Currency codes** over 10 chars fail (e.g., "Jordanian Dinar" fails; use "JOD")
 
-### MajorGroup
-- `TaxNumber` — must already exist in the Oracle database
-- Cannot change an existing MajorGroup's OverGroup to one of a **different Type**
+## Verification
 
-### ItemGroup
-- `MajorGroupNumber` must exist in the file or the database
-- Cannot change an existing ItemGroup's MajorGroup to one of a different Type
-
-### Item
-- `UnitNumber` and `ItemGroupNumber` — non-zero, ≤ 20 digits
-- `ItemGroup` must exist in the file or database
-- `CountInterval` — must be exactly one of: `Daily`, `Weekly`, `Monthly`, `Yearly`, `OnDemand`, `Never`
-- **Cannot change an existing Item's UnitNumber to a unit with a different base unit**
-- Cannot change an existing Item's ItemGroup to one of a different Type
-
-### Vendor
-- `Name` ≤ 60 chars; `Phone` ≤ 60; `ContactName` ≤ 60; `Currency` ≤ 10 chars
-
-### PriceQuote
-- `VendorNumber`, `ItemNumber`, `UnitNumber` — all non-zero, ≤ 20 digits
-- `VendorItemNumber` — non-empty, ≤ 20 characters
-- Vendor, Item, and Unit must all exist in the file or database
-- Each offer needs `Price` and `ValidFrom`
-
-### Recipe
-- `RecipeGroup` and `MajorGroup` must exist in the file or database
-- `Name` non-empty, ≤ 60 chars
-
-### RecipeIngredient
-- `ItemNumber`, `UnitNumber`, `Quantity` — **none may be zero**
-- Referenced Item must exist in the file or database
-
-## Pre-flight validation checklist
-
-Before declaring a file import-ready, check and report on every one of these:
-
-1. **Empty or over-length names** — any Name field blank or > 60 chars
-2. **Zero or blank numbers** — any Number, UnitNumber, ItemGroupNumber, or Quantity equal to 0 or empty
-3. **Orphan references** — every ItemGroupNumber, MajorGroupNumber, OverGroupNumber, UnitNumber, VendorNumber resolves to a row in the file or is confirmed to exist in Oracle
-4. **Invalid enum values** — CountInterval, OverGroup Type, and Conversion Operation must match the allowed lists exactly, including case
-5. **Duplicate numbers** — the same Number used twice within one entity type
-6. **Zero conversion factors**
-7. **Base-unit changes** on existing items — flag loudly; Oracle rejects these
-8. **Currency codes** over 10 characters
-
-Present findings as a table: Row, Sheet, Field, Value, Rule broken. Sort by severity — blocking errors first, warnings after.
-
-## Import is all-or-nothing
-
-Oracle validates the entire payload before importing anything. One bad row fails the whole file. This is why pre-flight validation matters more than it would for a forgiving system — and why the checklist above should be run in full, not sampled.
-
-## Error codes
-
-If an import does fail, Oracle returns one of three codes:
-
-| Code | Meaning | What to do |
-|---|---|---|
-| 1000 | General Exception | Check payload structure |
-| 1001 | Connectivity Exception | Retry with backoff — transient |
-| 1002 | Data Validation Exception | Read the message; it names the failing rule and value |
-
-## Output format
-
-When producing an import-ready file, use one sheet per entity type, named exactly: `Units`, `OverGroups`, `MajorGroups`, `ItemGroups`, `Items`, `Vendors`, `PriceQuotes`, `RecipeGroups`, `Recipes`, `RecipeIngredients`. Column headers should match the Oracle field names exactly (Number, Name, UnitNumber, ItemGroupNumber, CountInterval, Active, and so on). Keep number columns formatted as numbers, not text — leading apostrophes and text-formatted numbers are a common source of silent failure.
+- Pre-flight report generated with findings table
+- 0 blocking errors confirmed
+- All orphan references resolved (in-file or Oracle-confirmed)
+- Enum values exact match (case-sensitive)
+- Sheet names match Oracle specification exactly
+- Column headers match Oracle field names exactly
+- Number columns formatted as numbers (not text) in output
+- Duplicate numbers check passed per entity type

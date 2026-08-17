@@ -1,18 +1,29 @@
 ---
 name: oracle-im-import-format
-description: Use when preparing or validating Oracle Inventory Management import files for Centro Restaurants. Applies Oracle import readiness, JOD formatting, schema validation, and all-or-nothing batch rules.
+description: Use when preparing, auditing, or staging master data imports for Oracle Hospitality Inventory Management. Applies Oracle server-side validation rules, hierarchy constraints, CountInterval enums, and all-or-nothing batch rules.
 ---
 
-# Oracle IM import format
+# Oracle Hospitality IM Import Specifications
 
-Before sending an Oracle Inventory Management batch, validate it as if the whole file must pass together.
+Oracle Inventory Management validates all data server-side and enforces an **all-or-nothing** batch rejection rule.
 
-Requirements:
-- Use valid schema and required fields for each row.
-- Keep JOD values at 3 decimals and unit costs at 4 decimals.
-- Use approved lowercase base units only.
-- Preserve negative modifier rows and menu-level links for valid depletion logic.
-- Do not leave blank required cells.
-- Validate cost centers and stock logic before staging the file.
+## 1. Grouping Hierarchy & Foreign Key Dependencies
+Data must be ordered and validated according to the Oracle entity hierarchy:
+```
+OverGroup   (Type: COS | Expense)
+  └── MajorGroup   (TaxNumber)
+        └── ItemGroup
+              └── Item   (UnitNumber, CountInterval)
+```
+Recipes sit alongside: `RecipeGroup` + `MajorGroup` $\rightarrow$ `Recipe` $\rightarrow$ `RecipeIngredient` (`ItemNumber`, `UnitNumber`, `Quantity` non-zero).
 
-If any row fails validation, stop. Oracle rejects the whole batch.
+## 2. Field Specifications
+- **Numbers**: Non-zero, $\le 20$ digits, unique within entity type.
+- **Names**: Non-blank, $\le 60$ characters.
+- **Base Units**: Strictly lowercase: `kg`, `g`, `L`, `ml`, `each`, `piece`.
+- **Unit Conversions**: `Conversion.Factor` $\ne 0$, `Conversion.Operation` $\in$ `{Multiply, Divide}`.
+- **CountInterval**: Must be one of: `Daily`, `Weekly`, `Monthly`, `Yearly`, `OnDemand`, `Never`.
+- **OverGroup.Type**: Must be `COS` or `Expense`.
+
+## 3. Excel Sheet Structure
+Import workbooks must use dedicated sheets named: `Units`, `OverGroups`, `MajorGroups`, `ItemGroups`, `Items`, `Vendors`, `PriceQuotes`, `RecipeGroups`, `Recipes`, `RecipeIngredients`.
