@@ -1,71 +1,91 @@
 ---
 name: centro-data-hygiene
-description: Use when cleaning, standardising, deduplicating, or auditing Centro Restaurants spreadsheet data — ingredient lists, item masters, recipe registers, raw material files, or sales exports. Applies Centro's naming conventions, unit standards, Arabic and English handling, and duplicate detection. Trigger on requests to clean data, remove duplicates, standardise names, fix a messy sheet, consolidate files, or audit a data file.
+description: Clean, standardize, and audit Centro spreadsheet data.
+version: 0.1.0
+author: Ahmad Qutifan, Hermes Agent
+license: MIT
+platforms: [linux, macos, windows]
+metadata:
+  hermes:
+    tags: [centro, data-cleaning, oracle-import, spreadsheet, hygiene]
+    related_skills: [centro-recipe-costing, centro-cogs-variance, oracle-im-import-format]
 ---
 
 # Centro data hygiene
 
-Centro's data has accumulated across Oracle migrations, chef submissions, scanned documents, and Excel exports. Cleaning it follows these conventions.
+Centro's data has accumulated across Oracle migrations, chef submissions, scanned documents, and Excel exports. This skill applies Centro's naming conventions, unit standards, Arabic/English handling, and duplicate detection to produce import-ready files.
 
-## Naming conventions
+## When to Use
 
-**Item and ingredient names**: Title Case, singular, most general word first.
-- `Chicken Breast Boneless` not `boneless chicken breasts` or `BONELESS CHICKEN BREAST`
-- This puts related items adjacent when sorted — all chicken cuts group together.
+- Clean ingredient lists, item masters, recipe registers, raw material files, or sales exports
+- Standardize names to Title Case, singular, general-word-first convention
+- Convert units to base units (kg, g, L, ml, each, piece)
+- Detect and report duplicate types: exact, near-duplicates, competing masters
+- Audit files for blank fields, duplicate numbers, name length, zero quantities, zero costs, orphan refs, mixed scripts, text-formatted numbers, whitespace, inconsistent units, merged cells, stray rows
 
-**Never abbreviate in the canonical name.** `Extra Virgin Olive Oil`, not `EVOO`. Abbreviations belong in a separate alias column if they're needed for matching.
+**Don't use for:**
+- Operational decisions (loss %, yields, portion sizes) — flag for chef review only
+- Fabricating missing values — blanks stay blank and get flagged
+- Silent modifications — every change requires a change log
 
-**Recipe names**: Title Case, matching the menu name where one exists. Where a recipe exists in multiple portion sizes, the base recipe carries the plain name and variants are explicit: `Fries` and `Fries Large`, not `Fries` and `Fries 2`.
+## Prerequisites
 
-**Arabic content**: keep Arabic names in a dedicated `Name (AR)` column, never mixed into the English name column. Mixed-script cells break sorting, matching, and search. Where a file is Arabic-primary, still keep the two columns separate.
+- Python 3.10+ with `openpyxl`, `pandas`, `xlrd` (for legacy .xls)
+- Access to Centro workspace: `C:\Users\Ahmad\OneDrive - Qutaifan\`
+- Source files in `01_Reference/` (never modify originals)
+- Write output to dated copies in `03_Analysis/`
 
-## Units
+## How to Run
 
-Standardise to base units: `kg`, `g`, `L`, `ml`, `each`, `piece`. Lowercase, no periods.
+```bash
+# Example: clean Centro_Item_Master.xlsx
+python scripts/centro_clean_item_master.py \
+  --input "01_Reference/Centro_Item_Master.xlsx" \
+  --output "03_Analysis/Centro_Item_Master_2026-08-17_clean.xlsx" \
+  --audit "03_Analysis/Centro_Item_Master_2026-08-17_audit.xlsx"
+```
 
-Recipe/production units (cup, tsp, oz, portion) are legitimate but must carry a conversion factor to a base unit. A recipe unit with no conversion is a data error, not a valid row.
+## Quick Reference
 
-Never mix units within a column. If a quantity column contains both grams and kilograms, split it or convert it — do not leave it ambiguous.
+| Task | Command Pattern |
+|------|-----------------|
+| Clean item master | `centro_clean_item_master.py --input <src> --output <dst> --audit <audit>` |
+| Clean recipe master | `centro_clean_recipe_master.py --input <src> --output <dst> --audit <audit>` |
+| Audit any Centro file | `centro_audit_file.py --input <src> --output <audit>` |
+| Standardize units | `centro_standardize_units.py --input <src> --output <dst>` |
+| Detect near-duplicates | `centro_find_near_duplicates.py --input <src> --output <pairs>` |
 
-## Duplicate detection
+## Procedure
 
-Three kinds, handled differently:
+1. **Copy source** to dated working file: `cp 01_Reference/Source.xlsx 03_Analysis/Source_YYYY-MM-DD.xlsx`
+2. **Load workbook** with `openpyxl` preserving formatting for audit
+3. **Run audit checks** (all 12 checks from skill body) → produce audit table
+4. **Present near-duplicate pairs** side-by-side for human confirmation — never auto-merge
+5. **Apply cleaning rules** to working copy only:
+   - Trim whitespace, collapse double spaces
+   - Title Case names, singular, general-word-first
+   - Separate Arabic names to `Name (AR)` column
+   - Standardize units to lowercase base units (kg, g, L, ml, each, piece)
+   - Remove exact duplicates (keep most recent)
+   - Flag competing masters — report overlap, don't pick winner
+6. **Write cleaned file** with flat table: single header row 1, no merged cells, no spacer rows, no totals in data block
+7. **Write audit report** with blocking vs advisory separation
+8. **Log every change**: original value, new value, reason
 
-**Exact duplicates** — identical name and number. Safe to remove, keeping the most recently modified.
+**Completion criterion:** Audit report produced with 0 blocking issues; cleaned file passes Oracle import pre-flight.
 
-**Near-duplicates** — same item, different spelling or spacing (`Tomato Paste` / `Tomatoe Paste` / `Tomato  Paste`). Do **not** auto-merge. Present them as a candidate-pairs table with both rows shown side by side and let a human confirm. Auto-merging near-duplicates silently destroys the distinction between genuinely different items — different grades, brands, or pack sizes often differ only by a word.
+## Pitfalls
 
-**Competing masters** — multiple files claiming to be authoritative (`Master_Recipes.xlsx`, `Recipes_Complete.xlsx`, `Recipes_Final_v3.xlsx`). This is a governance problem, not a data problem. Report which files overlap and where they disagree; do not pick a winner unilaterally.
+- **Mixed-script cells** break sorting/matching — always separate Arabic to dedicated column
+- **Numbers stored as text** (leading apostrophe) cause silent import failures — audit check #8 catches this
+- **Merged cells** break Power Query, Copilot, Oracle import — audit check #11 catches this
+- **Near-duplicates** may be different grades/brands/pack sizes — never auto-merge
+- **Competing masters** are governance issues — report, don't decide
 
-## Audit checks
+## Verification
 
-When auditing a Centro data file, check and report:
-
-1. Blank required fields (name, number, unit)
-2. Duplicate item/recipe numbers
-3. Names over 60 characters (Oracle's limit)
-4. Zero or negative quantities where they shouldn't be
-5. Zero-cost items
-6. Orphan references — ingredient item numbers with no matching item row
-7. Mixed-script cells
-8. Numbers stored as text (leading apostrophes, left-aligned numerics)
-9. Trailing/leading whitespace and double spaces
-10. Inconsistent units within a column
-11. Merged cells (they break every downstream operation)
-12. Rows below the data block containing stray notes or totals
-
-Report as a table: Sheet, Row, Column, Issue, Current Value, Suggested Value. Separate **blocking** issues from **advisory** ones.
-
-## Rules
-
-**Never silently modify data.** Every change goes in a change log — original value, new value, reason. Centro data feeds cost calculations; an unlogged correction becomes an unexplainable number three months later.
-
-**Preserve the original file.** Work on a copy, named with the date. Never overwrite a source file.
-
-**Do not fabricate missing values.** A blank unit cost stays blank and gets flagged. Filling it with an average or a guess produces a cost sheet that looks complete and is wrong.
-
-**Flag, don't fix, anything operational.** Loss percentages, portion sizes, and yields are chef-provided. Odd-looking values get flagged for review, never adjusted.
-
-## Output structure
-
-Cleaned files use one flat table per sheet: a single header row at row 1, no merged cells, no blank spacer rows, no totals row inside the data block. Totals go on a separate summary sheet. This is what makes the file usable by Copilot, by Power Query, and by an Oracle import — all three break on decorative formatting.
+- Run `oracle-im-import-format` pre-flight checklist on cleaned file → 0 blocking errors
+- Audit report shows all 12 checks completed with blocking/advisory separation
+- Change log exists with original/new/reason for every modification
+- Source file in `01_Reference/` unchanged (verify hash)
+- Cleaned file has flat structure: 1 header row, no merged cells, no blank spacer rows

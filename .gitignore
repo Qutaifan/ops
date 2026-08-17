@@ -7,3 +7,7 @@ desktop.ini
 Thumbs.db
 *.tmp
 *.log
+
+# Python artifacts
+__pycache__/
+*.pyc
