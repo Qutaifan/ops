@@ -5,13 +5,20 @@ from openpyxl import Workbook
 wb = openpyxl.load_workbook('C:/Users/Ahmad/OneDrive - Qutaifan/01_Reference/Centro_Item_Master.xlsx')
 sheet = wb['Items']
 
-# Unit mapping to Oracle standard base units
-unit_map = {
-    'Kilogram': 'kg',
-    'Liter': 'L', 
-    'Each': 'each',
-    'Portion': 'each'
-}
+# Unit mapping: Oracle unit number -> canonical base unit (from Units sheet)
+unit_map = {}
+try:
+    ws_units = wb['Units']
+    for r in range(2, ws_units.max_row + 1):
+        num = ws_units.cell(row=r, column=1).value
+        name = ws_units.cell(row=r, column=2).value
+        if num is not None and name:
+            unit_map[num] = str(name).strip()
+except KeyError:
+    pass
+# Legacy name-keyed fallbacks (older export format)
+for legacy_name, base in {'Kilogram': 'kg', 'Liter': 'L', 'Each': 'each', 'Portion': 'each'}.items():
+    unit_map.setdefault(legacy_name, base)
 
 # Standard base units allowed by Oracle
 valid_base_units = ['kg', 'g', 'L', 'ml', 'each', 'piece']
@@ -132,8 +139,8 @@ for row in range(2, sheet.max_row + 1):
     item_name = sheet.cell(row=row, column=2).value
     item_group = sheet.cell(row=row, column=3).value
     base_unit = sheet.cell(row=row, column=4).value
-    store_unit = sheet.cell(row=row, column=5).value
-    item_no = sheet.cell(row=row, column=6).value
+    store_unit = None  # current layout has no StoreUnit column (UnitConversions sheet carries store-unit links)
+    item_no = sheet.cell(row=row, column=1).value
     item_type = sheet.cell(row=row, column=7).value
     
     if not item_name:
@@ -144,7 +151,7 @@ for row in range(2, sheet.max_row + 1):
     else:
         oracle_number = int(item_no)
     
-    std_base_unit = unit_map.get(base_unit, base_unit.lower() if base_unit else 'each')
+    std_base_unit = unit_map.get(base_unit) or (base_unit.lower() if isinstance(base_unit, str) else 'each')
     
     count_interval = 'Daily' if item_group in perishable_groups else 'Weekly'
     
@@ -185,19 +192,19 @@ for col, h in enumerate(conv_headers, 1):
     ws_conv.cell(row=1, column=col, value=h)
 
 conv_row = 2
-for item in item_rows:
-    base_unit_std = unit_map.get(item['base_unit'], item['base_unit'].lower() if item['base_unit'] else 'each')
-    store_unit_raw = item['store_unit']
-    
-    if store_unit_raw and store_unit_raw != item['base_unit']:
-        store_unit_std = unit_map.get(store_unit_raw, store_unit_raw.lower())
-        if store_unit_std != base_unit_std:
-            ws_conv.cell(row=conv_row, column=1, value=item['oracle_number'])
-            ws_conv.cell(row=conv_row, column=2, value=unit_number_map.get(base_unit_std, 5))
-            ws_conv.cell(row=conv_row, column=3, value=unit_number_map.get(store_unit_std, 5))
-            ws_conv.cell(row=conv_row, column=4, value=1)
-            ws_conv.cell(row=conv_row, column=5, value='Multiply')
-            conv_row += 1
+# Preserve existing UnitConversions rows from the source master (verbatim copy;
+# rebuild_and_clean_masters.py owns re-sequencing/remapping of conversions).
+try:
+    src_conv = wb['UnitConversions']
+    for r in range(2, src_conv.max_row + 1):
+        vals = [src_conv.cell(row=r, column=c).value for c in range(1, 6)]
+        if all(v is None for v in vals):
+            continue
+        for c, v in enumerate(vals, 1):
+            ws_conv.cell(row=conv_row, column=c, value=v)
+        conv_row += 1
+except KeyError:
+    pass
 
 # ===== SHEET 7: ValidationIssues =====
 ws_issues = wb_new.create_sheet('ValidationIssues')
@@ -206,13 +213,13 @@ for col, h in enumerate(issue_headers, 1):
     ws_issues.cell(row=1, column=col, value=h)
 
 issues = []
+valid_count_intervals = {'Daily', 'Weekly', 'Monthly', 'Yearly', 'OnDemand', 'Never'}
 for row in range(2, sheet.max_row + 1):
     item_name = sheet.cell(row=row, column=2).value
     item_group = sheet.cell(row=row, column=3).value
     base_unit = sheet.cell(row=row, column=4).value
-    store_unit = sheet.cell(row=row, column=5).value
-    item_no = sheet.cell(row=row, column=6).value
-    item_type = sheet.cell(row=row, column=7).value
+    count_interval = sheet.cell(row=row, column=5).value
+    item_no = sheet.cell(row=row, column=1).value
     
     if not item_name:
         issues.append((row, item_name, 'Empty item name', 'BLOCKING', 'Item name is required'))
@@ -224,20 +231,15 @@ for row in range(2, sheet.max_row + 1):
     if not item_group:
         issues.append((row, item_name, 'Empty item group', 'BLOCKING', 'Item group is required'))
     
-    std_base_unit = unit_map.get(base_unit, base_unit.lower() if base_unit else 'each')
+    std_base_unit = unit_map.get(base_unit) or (base_unit.lower() if isinstance(base_unit, str) else 'each')
     if std_base_unit not in valid_base_units:
         issues.append((row, item_name, f'Invalid base unit: {base_unit}', 'BLOCKING', f'Must be one of: {valid_base_units}'))
     
-    if store_unit:
-        std_store_unit = unit_map.get(store_unit, store_unit.lower())
-        if std_store_unit not in valid_base_units and std_store_unit != 'portion':
-            issues.append((row, item_name, f'Invalid store unit: {store_unit}', 'WARNING', 'Non-standard unit, needs conversion'))
+    if count_interval not in valid_count_intervals:
+        issues.append((row, item_name, f'Invalid CountInterval: {count_interval}', 'WARNING', f'Must be one of: {valid_count_intervals}'))
     
     if item_no is None or item_no == '' or item_no == 0:
         issues.append((row, item_name, 'Missing/zero item number', 'WARNING', 'Will be auto-assigned; verify with Oracle'))
-    
-    if item_type not in ['COS', 'Expense']:
-        issues.append((row, item_name, f'Invalid type: {item_type}', 'BLOCKING', 'Must be COS or Expense'))
 
 for idx, (r, name, issue, severity, details) in enumerate(issues, 2):
     ws_issues.cell(row=idx, column=1, value=r)

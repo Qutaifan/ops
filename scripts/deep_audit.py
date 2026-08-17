@@ -49,7 +49,7 @@ def audit_details():
     # 3. Check for recipe ingredient files in Desktop or other folders
     print("\nSearching for recipe ingredient files across workspace...")
     for root, dirs, files in os.walk('C:/Users/Ahmad/OneDrive - Qutaifan'):
-        if '_Archive' in root or '.git' in root:
+        if '_Archive' in root or '.git' in root or '.venv' in root:
             continue
         for f in files:
             if 'recipe' in f.lower() or 'ingredient' in f.lower() or 'cost' in f.lower() or 'menu' in f.lower():
